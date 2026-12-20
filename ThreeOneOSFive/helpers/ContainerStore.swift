@@ -68,50 +68,41 @@ enum ContainerStore {
         var lookupError: NSString?
         if let path = MCMActivateContainerPath(2, bundleID, false, &lookupError),
            isApplicationContainerPath(path) {
-            log("patch: MHA-C2 resolved \(bundleID)")
+            log("patch: MCM-2 resolved \(bundleID)")
             return path
         }
         let detail = lookupError.map(String.init) ?? "unavailable"
-        log("patch: MHA-C2 could not resolve \(bundleID), detail=\(detail)")
+        log("patch: MCM-2 failed for \(bundleID): \(detail)")
 
-        // Fallback for iOS builds where MCM refuses to hand out sandbox
-        // tokens (e.g. iOS 18.1.x): scan the app-data root with the inode
-        // walk and read each container's MCM metadata plist directly. The
-        // raw reads only succeed when the sandbox escape is active.
+        // Fallback 1: container informado pelo LSApplicationWorkspace/installedAppInfo
+        if let fromAPI = resolveAppContainerPathFromInstalledInfo(bundleID: bundleID) {
+            log("patch: installedAppInfo resolved \(bundleID)")
+            return fromAPI
+        }
+
+        if let stored = (try? PatchStore.listApps())?.first(where: { $0.bundleID == bundleID }) {
+            let storedPath = try? PatchPathValidator.canonicalContainerPath(stored.containerPath)
+            if let storedPath, isApplicationContainerPath(storedPath) {
+                log("patch: using stored container for \(bundleID)")
+                return storedPath
+            }
+        }
         if let scanned = resolveAppContainerPathByMetadataScan(bundleID: bundleID) {
-            log("patch: filesystem metadata scan resolved \(bundleID)")
+            log("patch: metadata scan resolved \(bundleID)")
             return scanned
         }
         return nil
     }
 
-    static func resolveAppContainerPathByMetadataScan(bundleID: String) -> String? {
-        // Tenta mesmo sem sandbox escape total: em alguns devices o inode walk / leitura ainda funciona.
-        if KernelExploit.requiresSandboxEscape, !KernelExploit.hasSandboxAccess() {
-            log("patch: metadata scan tentando sem sandbox access total")
-        }
-        var dirs = enumerateDirectories(path: appDataRoot)
-        if dirs.isEmpty {
-            // Fallback: FileManager (quando acessÃ­vel)
-            if let fmDirs = try? FileManager.default.contentsOfDirectory(atPath: appDataRoot) {
-                dirs = fmDirs.map { (appDataRoot as NSString).appendingPathComponent($0) }
-            }
-        }
-        guard !dirs.isEmpty else {
-            log("patch: metadata scan unavailable â€” no containers enumerated")
-            return nil
-        }
-        for dir in dirs {
-            guard UUID(uuidString: (dir as NSString).lastPathComponent) != nil else { continue }
-            guard let metadata = readContainerMetadata(containerPath: dir),
-                  metadata.bundleID == bundleID else { continue }
-            let canonical = ContainerDiscoveryMerger.canonicalPath(dir)
-            guard isApplicationContainerPath(canonical) else { continue }
-            return canonical
-        }
-        return nil
+    private static func resolveAppContainerPathFromInstalledInfo(bundleID: String) -> String? {
+        let raw = installedAppInfo() as? [String: [String: Any]] ?? [:]
+        guard let info = raw[bundleID] else { return nil }
+        let containerPath = (info["container"] as? String ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !containerPath.isEmpty else { return nil }
+        let canonical = (try? PatchPathValidator.canonicalContainerPath(containerPath)) ?? containerPath
+        guard isApplicationContainerPath(canonical) else { return nil }
+        return canonical
     }
-
     // MARK: Primary â€” MobileInstallation / LSApplicationWorkspace
 
     static func installedAppsFromAPI() -> [InstalledApp] {
@@ -721,5 +712,6 @@ enum ContainerStore {
         return "Binary data (\(data.count) bytes) â€” not text."
     }
 }
+
 
 
