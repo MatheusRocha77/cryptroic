@@ -65,6 +65,24 @@ enum ContainerStore {
         guard (try? PatchPathValidator.canonicalBundleIdentifier(bundleID)) == bundleID else {
             return nil
         }
+        if let p = resolveAppContainerPathSingle(bundleID: bundleID) { return p }
+        // Fallback: tenta variante FF (normal <-> MAX) se o bundle pedido nao resolver
+        let siblings: [String]
+        switch bundleID {
+        case "com.dts.freefireth": siblings = ["com.dts.freefiremax"]
+        case "com.dts.freefiremax": siblings = ["com.dts.freefireth"]
+        default: siblings = []
+        }
+        for alt in siblings {
+            if let p = resolveAppContainerPathSingle(bundleID: alt) {
+                log("patch: resolved via sibling bundle \(alt) for requested \(bundleID)")
+                return p
+            }
+        }
+        return nil
+    }
+
+    private static func resolveAppContainerPathSingle(bundleID: String) -> String? {
         var lookupError: NSString?
         if let path = MCMActivateContainerPath(2, bundleID, false, &lookupError),
            isApplicationContainerPath(path) {
@@ -728,6 +746,7 @@ enum ContainerStore {
         return "Binary data (\(data.count) bytes) â€” not text."
     }
 }
+
 
 
 
