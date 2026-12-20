@@ -74,18 +74,9 @@ enum ContainerStore {
         let detail = lookupError.map(String.init) ?? "unavailable"
         log("patch: MCM-2 failed for \(bundleID): \(detail)")
 
-        // Fallback 1: container informado pelo LSApplicationWorkspace/installedAppInfo
         if let fromAPI = resolveAppContainerPathFromInstalledInfo(bundleID: bundleID) {
             log("patch: installedAppInfo resolved \(bundleID)")
             return fromAPI
-        }
-
-        if let stored = (try? PatchStore.listApps())?.first(where: { $0.bundleID == bundleID }) {
-            let storedPath = try? PatchPathValidator.canonicalContainerPath(stored.containerPath)
-            if let storedPath, isApplicationContainerPath(storedPath) {
-                log("patch: using stored container for \(bundleID)")
-                return storedPath
-            }
         }
         if let scanned = resolveAppContainerPathByMetadataScan(bundleID: bundleID) {
             log("patch: metadata scan resolved \(bundleID)")
@@ -103,6 +94,31 @@ enum ContainerStore {
         guard isApplicationContainerPath(canonical) else { return nil }
         return canonical
     }
+
+    private static func resolveAppContainerPathByMetadataScan(bundleID: String) -> String? {
+        let appDataRoot = "/var/mobile/Containers/Data/Application"
+        var dirs = enumerateDirectoriesWithTraversalGrant(path: appDataRoot)
+        if dirs.isEmpty { dirs = enumerateDirectories(path: appDataRoot) }
+        if dirs.isEmpty {
+            if let fmDirs = try? FileManager.default.contentsOfDirectory(atPath: appDataRoot) {
+                dirs = fmDirs.map { (appDataRoot as NSString).appendingPathComponent() }
+            }
+        }
+        guard !dirs.isEmpty else {
+            log("patch: metadata scan unavailable - no containers enumerated")
+            return nil
+        }
+        for dir in dirs {
+            guard UUID(uuidString: (dir as NSString).lastPathComponent) != nil else { continue }
+            guard let metadata = readContainerMetadata(containerPath: dir),
+                  metadata.bundleID == bundleID else { continue }
+            let canonical = ContainerDiscoveryMerger.canonicalPath(dir)
+            guard isApplicationContainerPath(canonical) else { continue }
+            return canonical
+        }
+        return nil
+    }
+
     // MARK: Primary â€” MobileInstallation / LSApplicationWorkspace
 
     static func installedAppsFromAPI() -> [InstalledApp] {
@@ -712,6 +728,7 @@ enum ContainerStore {
         return "Binary data (\(data.count) bytes) â€” not text."
     }
 }
+
 
 
 
