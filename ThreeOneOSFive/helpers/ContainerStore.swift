@@ -1,4 +1,4 @@
-import Foundation
+﻿import Foundation
 import Darwin
 import UIKit
 
@@ -28,7 +28,7 @@ struct FileEntry: Identifiable, Hashable {
 
     var id: String { path }
     var sizeText: String {
-        if isDirectory { return "—" }
+        if isDirectory { return "â€”" }
         return ByteCountFormatter.string(fromByteCount: size, countStyle: .file)
     }
 }
@@ -92,13 +92,13 @@ enum ContainerStore {
         }
         var dirs = enumerateDirectories(path: appDataRoot)
         if dirs.isEmpty {
-            // Fallback: FileManager (quando acessível)
+            // Fallback: FileManager (quando acessÃ­vel)
             if let fmDirs = try? FileManager.default.contentsOfDirectory(atPath: appDataRoot) {
                 dirs = fmDirs.map { (appDataRoot as NSString).appendingPathComponent($0) }
             }
         }
         guard !dirs.isEmpty else {
-            log("patch: metadata scan unavailable — no containers enumerated")
+            log("patch: metadata scan unavailable â€” no containers enumerated")
             return nil
         }
         for dir in dirs {
@@ -109,19 +109,10 @@ enum ContainerStore {
             guard isApplicationContainerPath(canonical) else { continue }
             return canonical
         }
-        // Segundo passe: resolve por IdentityResolver (lê plist de forma alternativa)
-        for dir in dirs {
-            guard UUID(uuidString: (dir as NSString).lastPathComponent) != nil else { continue }
-            if case .resolved(let meta) = ContainerIdentityResolver.resolve(containerPath: dir),
-               meta.bundleID == bundleID {
-                let canonical = ContainerDiscoveryMerger.canonicalPath(dir)
-                if isApplicationContainerPath(canonical) { return canonical }
-            }
-        }
         return nil
     }
 
-    // MARK: Primary — MobileInstallation / LSApplicationWorkspace
+    // MARK: Primary â€” MobileInstallation / LSApplicationWorkspace
 
     static func installedAppsFromAPI() -> [InstalledApp] {
         let raw = installedAppInfo() as? [String: [String: Any]] ?? [:]
@@ -138,7 +129,7 @@ enum ContainerStore {
                     missingContainer += 1
                 }
             }
-            // Skip entries we cannot browse — empty path is dropped by mergers anyway.
+            // Skip entries we cannot browse â€” empty path is dropped by mergers anyway.
             guard !containerPath.isEmpty else { continue }
             apps.append(InstalledApp(
                 bundleID: bundleID,
@@ -722,11 +713,13 @@ enum ContainerStore {
         }
         let truncated = data.prefix(limit)
         if let text = String(data: truncated, encoding: .utf8) {
-            return data.count > limit ? text + "\n… [truncated]" : text
+            return data.count > limit ? text + "\nâ€¦ [truncated]" : text
         }
         if let text = String(data: truncated, encoding: .utf16) {
-            return data.count > limit ? text + "\n… [truncated]" : text
+            return data.count > limit ? text + "\nâ€¦ [truncated]" : text
         }
-        return "Binary data (\(data.count) bytes) — not text."
+        return "Binary data (\(data.count) bytes) â€” not text."
     }
 }
+
+
