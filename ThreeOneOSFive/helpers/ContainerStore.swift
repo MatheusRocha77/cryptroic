@@ -90,7 +90,7 @@ enum ContainerStore {
         guard let info = raw[bundleID] else { return nil }
         let containerPath = (info["container"] as? String ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
         guard !containerPath.isEmpty else { return nil }
-        let canonical = (try? PatchPathValidator.canonicalContainerPath(containerPath)) ?? containerPath
+        let canonical = ContainerDiscoveryMerger.canonicalPath(containerPath)
         guard isApplicationContainerPath(canonical) else { return nil }
         return canonical
     }
@@ -101,7 +101,7 @@ enum ContainerStore {
         if dirs.isEmpty { dirs = enumerateDirectories(path: appDataRoot) }
         if dirs.isEmpty {
             if let fmDirs = try? FileManager.default.contentsOfDirectory(atPath: appDataRoot) {
-                dirs = fmDirs.map { (appDataRoot as NSString).appendingPathComponent() }
+                dirs = fmDirs.map { (appDataRoot as NSString).appendingPathComponent($0) }
             }
         }
         guard !dirs.isEmpty else {
@@ -728,6 +728,7 @@ enum ContainerStore {
         return "Binary data (\(data.count) bytes) â€” not text."
     }
 }
+
 
 
 
