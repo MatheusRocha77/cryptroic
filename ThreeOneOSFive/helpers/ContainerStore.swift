@@ -86,12 +86,17 @@ enum ContainerStore {
     }
 
     static func resolveAppContainerPathByMetadataScan(bundleID: String) -> String? {
-        // iOS < 26: kernel R/W is enough, no need to require full sandbox escape
+        // Tenta mesmo sem sandbox escape total: em alguns devices o inode walk / leitura ainda funciona.
         if KernelExploit.requiresSandboxEscape, !KernelExploit.hasSandboxAccess() {
-            log("patch: metadata scan skipped — sandbox access not active")
-            return nil
+            log("patch: metadata scan tentando sem sandbox access total")
         }
-        let dirs = enumerateDirectories(path: appDataRoot)
+        var dirs = enumerateDirectories(path: appDataRoot)
+        if dirs.isEmpty {
+            // Fallback: FileManager (quando acessível)
+            if let fmDirs = try? FileManager.default.contentsOfDirectory(atPath: appDataRoot) {
+                dirs = fmDirs.map { (appDataRoot as NSString).appendingPathComponent($0) }
+            }
+        }
         guard !dirs.isEmpty else {
             log("patch: metadata scan unavailable — no containers enumerated")
             return nil
@@ -103,6 +108,15 @@ enum ContainerStore {
             let canonical = ContainerDiscoveryMerger.canonicalPath(dir)
             guard isApplicationContainerPath(canonical) else { continue }
             return canonical
+        }
+        // Segundo passe: resolve por IdentityResolver (lê plist de forma alternativa)
+        for dir in dirs {
+            guard UUID(uuidString: (dir as NSString).lastPathComponent) != nil else { continue }
+            if case .resolved(let meta) = ContainerIdentityResolver.resolve(containerPath: dir),
+               meta.bundleID == bundleID {
+                let canonical = ContainerDiscoveryMerger.canonicalPath(dir)
+                if isApplicationContainerPath(canonical) { return canonical }
+            }
         }
         return nil
     }
