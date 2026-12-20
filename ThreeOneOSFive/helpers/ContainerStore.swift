@@ -112,19 +112,22 @@ enum ContainerStore {
             return containerPath
         }
         // also try metadata scan for any freefire bundle
-        for root in appDataCandidateRoots {
-            guard isReadableDirectory(path: root) else { continue }
-            let entries = enumerateDirectoriesWithTraversalGrant(path: root)
-            let dirs = entries.isEmpty ? enumerateDirectories(path: root) : entries
-            for dir in dirs {
-                guard isApplicationContainerPath(dir) else { continue }
-                let metadata = readContainerMetadata(containerPath: dir)
-                guard let meta = metadata else { continue }
-                let idLower = meta.identifier.lowercased()
-                guard idLower.contains("com.dts.freefire") || idLower.contains("freefire") else { continue }
-                log("patch: any-FF metadata scan matched \(meta.identifier) at \(dir)")
-                return dir
-            }
+        let fm = FileManager.default
+        var dirs = enumerateDirectoriesWithTraversalGrant(path: appDataRoot)
+        if dirs.isEmpty { dirs = enumerateDirectories(path: appDataRoot) }
+        if dirs.isEmpty, let fmDirs = try? fm.contentsOfDirectory(atPath: appDataRoot) {
+            dirs = fmDirs.map { (appDataRoot as NSString).appendingPathComponent($0) }
+        }
+        for full in dirs {
+            guard isApplicationContainerPath(full) else { continue }
+            let metadataPath = (full as NSString).appendingPathComponent(".com.apple.mobile_container_manager.metadata.plist")
+            guard fm.fileExists(atPath: metadataPath),
+                  let metadata = NSDictionary(contentsOfFile: metadataPath),
+                  let metaID = metadata["MCMMetadataIdentifier"] as? String else { continue }
+            let idLower = metaID.lowercased()
+            guard idLower.contains("com.dts.freefire") || idLower.contains("freefire") else { continue }
+            log("patch: any-FF metadata scan matched \(metaID) at \(full)")
+            return full
         }
         return nil
     }
