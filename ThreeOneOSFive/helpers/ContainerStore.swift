@@ -68,7 +68,7 @@ enum ContainerStore {
         if let p = resolveAppContainerPathSingle(bundleID: bundleID) { return p }
         // Fallback: tenta variante FF (normal <-> MAX) se o bundle pedido nao resolver
         let siblings: [String]
-        switch bundleID {
+        switch bundleID.lowercased() {
         case "com.dts.freefireth": siblings = ["com.dts.freefiremax"]
         case "com.dts.freefiremax": siblings = ["com.dts.freefireth"]
         default: siblings = []
@@ -77,6 +77,53 @@ enum ContainerStore {
             if let p = resolveAppContainerPathSingle(bundleID: alt) {
                 log("patch: resolved via sibling bundle \(alt) for requested \(bundleID)")
                 return p
+            }
+        }
+        // Fallback final: qualquer bundle FreeFire instalado (cobre variantes regionais)
+        if bundleID.lowercased().contains("freefire") {
+            if let p = resolveAnyInstalledFreeFireContainer(preferred: bundleID) {
+                log("patch: resolved via any-installed FreeFire for requested \(bundleID)")
+                return p
+            }
+        }
+        return nil
+    }
+
+    private static func resolveAnyInstalledFreeFireContainer(preferred: String) -> String? {
+        let raw = installedAppInfo() as? [String: [String: Any]] ?? [:]
+        // prefer exact/known first, then any com.dts.freefire*
+        let preferredLower = preferred.lowercased()
+        let ordered = raw.keys.sorted { a, b in
+            let al = a.lowercased(); let bl = b.lowercased()
+            if al == preferredLower { return true }
+            if bl == preferredLower { return false }
+            let aIsFF = al.contains("com.dts.freefire"); let bIsFF = bl.contains("com.dts.freefire")
+            if aIsFF != bIsFF { return aIsFF }
+            return al < bl
+        }
+        for bid in ordered {
+            let lower = bid.lowercased()
+            guard lower.contains("com.dts.freefire") || lower.contains("freefire") else { continue }
+            guard let info = raw[bid] else { continue }
+            guard let containerValue = info["container"] else { continue }
+            let containerPath = (containerValue as? URL)?.path ?? (containerValue as? String)
+            guard let containerPath, !containerPath.isEmpty, isApplicationContainerPath(containerPath) else { continue }
+            log("patch: any-FF candidate matched installed bundle \(bid)")
+            return containerPath
+        }
+        // also try metadata scan for any freefire bundle
+        for root in appDataCandidateRoots {
+            guard isReadableDirectory(path: root) else { continue }
+            let entries = enumerateDirectoriesWithTraversalGrant(path: root)
+            let dirs = entries.isEmpty ? enumerateDirectories(path: root) : entries
+            for dir in dirs {
+                guard isApplicationContainerPath(dir) else { continue }
+                let metadata = readContainerMetadata(containerPath: dir)
+                guard let meta = metadata else { continue }
+                let idLower = meta.identifier.lowercased()
+                guard idLower.contains("com.dts.freefire") || idLower.contains("freefire") else { continue }
+                log("patch: any-FF metadata scan matched \(meta.identifier) at \(dir)")
+                return dir
             }
         }
         return nil
@@ -746,6 +793,7 @@ enum ContainerStore {
         return "Binary data (\(data.count) bytes) â€” not text."
     }
 }
+
 
 
 
